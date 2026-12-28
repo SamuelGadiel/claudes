@@ -65,6 +65,27 @@ public enum ClaudeExtensionJSPatchRunner {
 
         var status = ClaudeExtensionJSPatcher.analyze(source)
 
+        // The file already carries an older revision of the "clauderc"
+        // helper's body (no default-account fallback): its needle no longer
+        // matches the current patcher (already rewritten once), so it can't
+        // be patched in place. The backup is always the untouched original —
+        // restore it and re-analyze so the normal flow below re-applies all
+        // three sub-patches fresh, migrating the installed extension.js to
+        // the current single implementation. Never attempted without a
+        // readable, non-empty backup: better to leave an unmigrated-but-
+        // working patch alone than to risk the installed extension.js over
+        // a missing/corrupt backup.
+        if status.clauderNeedsMigration {
+            let backupPath = jsPath + backupSuffix
+            if FileManager.default.fileExists(atPath: backupPath) {
+                let backupSource = try await TransientFileIO.readWithRetry(path: backupPath)
+                if !backupSource.isEmpty {
+                    source = backupSource
+                    status = ClaudeExtensionJSPatcher.analyze(source)
+                }
+            }
+        }
+
         // A non-empty file without the patch point might be a partial
         // snapshot captured mid-rewrite — observe stability
         // before declaring a real problem.
